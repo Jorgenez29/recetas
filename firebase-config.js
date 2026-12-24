@@ -15,7 +15,7 @@
  * };
  *
  * Estos datos no son secretos (solo identifican el proyecto). Lo que protege las recetas es
- * el código del recetario (se crea en la app y no está en este archivo) y las reglas de
+ * el código del recetario (se crea en la app y nunca se escribe aquí) y las reglas de
  * firestore.rules.
  */
 window.FIREBASE_CONFIG = {
@@ -28,7 +28,10 @@ window.FIREBASE_CONFIG = {
 };
 
 /*
- * El recetario de la familia: todos los iPhones se conectan solos a este código al abrir la app
- * (el primero que se abre lo crea en Firebase). No lo cambies o cada iPhone verá un recetario distinto.
+ * El código del recetario NO va aquí: este archivo es público y ese código es la llave de las recetas.
+ * Cada iPhone guarda el suyo (se pega una vez en Ajustes).
+ *
+ * Hasta la versión 19 el código iba escrito en este archivo. Esto es solo su huella (SHA-256), para que
+ * la app reconozca los iPhones que aún lo usan y les pida el nuevo. Con la huella no se puede entrar.
  */
-window.FAMILY_CODE = '6UFNM-M7QP4-ZNYCY-UKUS9';
+window.OLD_FAMILY_HASH = '0e35b423c5e2bcb94a8be0b2917ac1794c38f0aa5840609c8232ad507de19817';

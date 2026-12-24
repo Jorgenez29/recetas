@@ -1,6 +1,6 @@
 'use strict';
 
-const APP_VERSION = '19';
+const APP_VERSION = '20';
 /** El nombre del recetario (y, si se quiere, una línea más pequeña debajo). */
 const APP_NAME = 'As nosas recetas';
 const APP_SUB = ''; // el mismo número que CACHE en sw.js
@@ -742,6 +742,7 @@ function HomePage(page) {
         </div>
         <p class="greeting"><span class="wave">${onlyFav ? '💛' : gEmoji}</span>${onlyFav ? 'Las que más te gustan, siempre a mano' : gText}</p>
       </header>
+      <div class="family-slot">${onlyFav ? '' : familyHintHTML()}</div>
       ${onlyFav ? '' : installHintHTML()}
       <label class="search">
         ${ICON.search}
@@ -822,6 +823,7 @@ function HomePage(page) {
     }
     switch (t.dataset.act) {
       case 'new': haptic(); go('#/new'); break;
+      case 'family': haptic(); go('#/ajustes'); break;
       case 'clear': app.query = ''; input.value = ''; clearBtn.hidden = true; draw(true); input.focus(); break;
       case 'hint-off': {
         localStorage.setItem('recetas-hint-off', '1');
@@ -857,10 +859,13 @@ function HomePage(page) {
     // Puede que la búsqueda o la categoría se hayan cambiado desde otra pantalla.
     if (input.value !== app.query) { input.value = app.query; clearBtn.hidden = !app.query; }
     el.querySelectorAll('[data-cat]').forEach((b) => { const on = b.dataset.cat === app.category; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
+    paintHint();
     placePill(false);
     draw(false);
     scroller.scrollTop = y;
   };
+  const paintHint = () => { if (!onlyFav) el.querySelector('.family-slot').innerHTML = familyHintHTML(); };
+  page.destroy = Sync.onStatus(paintHint);
 }
 
 /* =========================================================
@@ -1949,6 +1954,8 @@ const SYNC_STATES = {
   conectando: ['#e0a43c', 'Conectando…', 'Se usan las recetas guardadas en este iPhone.'],
   'sin-conexion': ['#9aa6b2', 'Sin conexión', 'Puedes seguir usándola: lo que cambies se enviará al volver la conexión.'],
   error: ['#d0453a', 'No se puede conectar', 'Revisa la conexión. Si sigue, revisa la configuración de Firebase.'],
+  'sin-familia': ['#e0a43c', 'Falta el código', 'Pídeselo a alguien de la familia y pégalo aquí. Solo hace falta una vez.'],
+  'codigo-cambiado': ['#e0a43c', 'El código ha cambiado', 'Tus recetas siguen aquí. Pega el código nuevo para volver a compartirlas.'],
   'sin-permiso': ['#d0453a', 'Sin permiso', 'Firebase no deja entrar: revisa las reglas y el acceso anónimo.'],
 };
 
@@ -1958,10 +1965,78 @@ function familyHTML() {
     return `${head}<div class="group"><div class="row static"><span class="row-ico" style="--c:#9aa6b2">${ICON.users}</span><span class="row-text">Ahora las recetas están solo en este dispositivo. Para compartirlas entre los iPhones falta conectar Firebase.</span></div></div>`;
   }
   const [color, label, help] = SYNC_STATES[Sync.status] || ['#9aa6b2', 'Conectando…', ''];
+  const row = (act, c, icon, text, small) => `<button type="button" class="row" data-act="${act}"><span class="row-ico" style="--c:${c}">${icon}</span><span class="row-text">${text}<small>${small}</small></span>${ICON.chevron}</button>`;
+  const jorge = currentUser()?.id === 'jorge';
+  const rows = [];
+  if (Sync.onOldCode && jorge && Sync.status !== 'codigo-cambiado') rows.push(row('family-new', '#3f8f4f', ICON.sparkles, 'Crear el código nuevo', 'Protege las recetas. Hazlo solo en un iPhone'));
+  if (Sync.needsCode) rows.push(row('family-join', '#3c7fb8', ICON.download, 'Pegar el código', 'El que te haya enviado la familia'));
+  else rows.push(row('family-share', '#3f8f4f', ICON.share, 'Enviar el código', 'Solo a la familia: es la llave de las recetas'));
+  if (Sync.hasOld) rows.push(row('family-empty', '#d0453a', ICON.trash, 'Vaciar el recetario antiguo', 'Cuando los tres veáis todas las recetas'));
+  const count = Sync.needsCode && !Sync.onOldCode
+    ? 'Las recetas de la familia aparecerán al pegarlo'
+    : `${plural(app.recipes.length, 'receta compartida', 'recetas compartidas')} entre Mamá, Jorge y Lorena`;
+  const warn = Sync.onOldCode && Sync.status !== 'codigo-cambiado' ? 'Este iPhone usa todavía el código antiguo, que no es seguro. ' : '';
   return `${head}<div class="group">
-      <div class="row static sync-row"><span class="sync-dot ${Sync.status === 'conectando' ? 'pulse' : ''}" style="--c:${color}"></span><span class="row-text"><b>${label}</b><small>${plural(app.recipes.length, 'receta compartida', 'recetas compartidas')} entre Mamá, Jorge y Lorena</small></span></div>
+      <div class="row static sync-row"><span class="sync-dot ${Sync.status === 'conectando' ? 'pulse' : ''}" style="--c:${color}"></span><span class="row-text"><b>${label}</b><small>${count}</small></span></div>
+      ${rows.join('')}
     </div>
-    <p class="group-foot">${esc(help)} Las favoritas son de cada persona.</p>`;
+    <p class="group-foot">${warn}${esc(help)} Las favoritas son de cada persona.</p>`;
+}
+
+/** En el inicio, mientras falte el código nuevo. */
+function familyHintHTML() {
+  if (!Sync.needsCode) return '';
+  const create = Sync.onOldCode && Sync.status !== 'codigo-cambiado' && currentUser()?.id === 'jorge';
+  return `
+    <button type="button" class="hint-card family-hint" data-act="family">
+      <span class="hint-ico">${ICON.users}</span>
+      <span class="hint-text"><strong>${create ? 'Protege vuestras recetas' : 'Falta el código de la familia'}</strong>${create ? 'Crea el código nuevo en Ajustes.' : 'Pégalo en Ajustes para compartir las recetas.'}</span>
+    </button>`;
+}
+
+async function shareFamilyCode() {
+  const text = `Código de «${APP_NAME}»: ${Sync.code} \nEn la app: Ajustes › Pegar el código. No lo compartas con nadie más.`;
+  try {
+    if (navigator.share) { await navigator.share({ text }); return; }
+    await navigator.clipboard.writeText(text);
+    toast('Código copiado');
+  } catch (e) {
+    if (e?.name !== 'AbortError') await ask({ title: 'Código del recetario', message: Sync.code, ok: 'Hecho', cancel: 'Cerrar' });
+  }
+}
+
+let familyBusy = false;
+async function familyAction(act) {
+  if (familyBusy) return;
+  familyBusy = true;
+  try {
+    if (act === 'family-share') await shareFamilyCode();
+    if (act === 'family-join') {
+      const text = await ask({ title: 'Pega el código', message: 'Puedes pegar el mensaje entero.', ok: 'Entrar', input: { placeholder: 'ABCDE-FGHJK-…' } });
+      if (!text) return;
+      toast((await Sync.join(text)) ? 'Ya compartes las recetas' : 'Ese código no es correcto');
+    }
+    if (act === 'family-new') {
+      if (Sync.status !== 'conectado') { toast('Espera a que ponga «Conectado»'); return; }
+      if (!(await ask({ title: '¿Crear el código nuevo?', message: 'Se copiarán todas las recetas y fotos. Hazlo solo en este iPhone y no cierres la app hasta que termine.', ok: 'Crear' }))) return;
+      toast('Copiando las recetas…');
+      await Sync.moveToNewCode((n, total) => { if (n === total || n % 5 === 0) toast(`Copiando ${n} de ${total}…`); });
+      if (await ask({ title: 'Código creado', message: 'Envíaselo ahora a Mamá y a Lorena, y guárdalo tú también en un sitio seguro.', ok: 'Enviar', cancel: 'Luego' })) await shareFamilyCode();
+    }
+    if (act === 'family-empty') {
+      if (Sync.status !== 'conectado') { toast('Espera a que ponga «Conectado»'); return; }
+      if (!(await ask({ title: '¿Vaciar el recetario antiguo?', message: 'Hazlo solo si Mamá y Lorena ya han pegado el código y ven todas las recetas. No se puede deshacer.', ok: 'Vaciar', danger: true }))) return;
+      toast('Vaciando…');
+      await Sync.emptyOld();
+      toast('El código antiguo ya no sirve');
+    }
+  } catch (e) {
+    console.warn(e);
+    toast('No se ha podido. Revisa la conexión y prueba otra vez');
+  } finally {
+    familyBusy = false;
+    nav.stack.forEach((p) => p.refresh?.());
+  }
 }
 
 /** Algo ha cambiado desde otro iPhone: se repintan las pantallas abiertas. */
@@ -2361,6 +2436,7 @@ function SettingsPage(page) {
     if (!t) return;
     switch (t.dataset.act) {
       case 'pantry': haptic(); go('#/despensa'); break;
+      case 'family-new': case 'family-join': case 'family-share': case 'family-empty': haptic(); familyAction(t.dataset.act); break;
       case 'export':
         if (!app.recipes.length) { toast('No hay recetas que exportar'); return; }
         try { await exportAll(); } catch (err) { console.error(err); toast('No se ha podido exportar'); }

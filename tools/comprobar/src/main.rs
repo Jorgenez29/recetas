@@ -948,15 +948,14 @@ fn scenarios() -> Vec<Scenario> {
             name: "nube-crear",
             hash: "#/ajustes",
             theme: Some("light"),
-            setup: "window.__fakeCloud = {};",
+            setup: "window.__fakeCloud = { docs: { 'familias/ABCDE-FGHJK-LMNPQ-RSTUV': { creado: 1 } } }; localStorage.setItem('recetas-familia', 'ABCDE-FGHJK-LMNPQ-RSTUV');",
             steps: &["wait(900)", "pg().querySelector('.sync-row').scrollIntoView({ block: 'center' })"],
             probes: vec![
-                p("se conecta solo al recetario de la familia", "localStorage.getItem('recetas-familia')", Eq("ABCDE-FGHJK-LMNPQ-RSTUV")),
-                p("lo crea si no existe", "__store.has('familias/ABCDE-FGHJK-LMNPQ-RSTUV')", Eq("true")),
+                p("se conecta con el código guardado", "localStorage.getItem('recetas-familia')", Eq("ABCDE-FGHJK-LMNPQ-RSTUV")),
                 p("sube las recetas", "__cloudRecipes().length", Eq("4")),
                 p("sin favoritas en la nube", "[...__store.values()].some((d) => 'favorite' in d)", Eq("false")),
                 p("conectado", "pg().querySelector('.sync-row b').textContent", Eq("Conectado")),
-                p("sin botones de códigos", "!!pg().querySelector('[data-act^=\"family-\"]')", Eq("false")),
+                p("puede enviar el código", "!!pg().querySelector('[data-act=\"family-share\"]')", Eq("true")),
             ],
             shot: true,
         },
@@ -965,9 +964,9 @@ fn scenarios() -> Vec<Scenario> {
             hash: "#/ajustes",
             theme: None,
             setup: "window.__fakeCloud = { docs: { 'familias/ABCDE-FGHJK-LMNPQ-RSTUV': { creado: 1 }, 'familias/ABCDE-FGHJK-LMNPQ-RSTUV/recetas/pulpo': {\"title\":\"Pulpo á feira\",\"owner\":\"lorena\",\"category\":\"Principal\",\"emoji\":\"🐙\",\"ingredients\":[\"1 pulpo\",\"Pimentón\"],\"steps\":[\"Cuece el pulpo en una olla 40 minutos.\"],\"created\":1,\"updated\":1} } };",
-            steps: &["wait(900)"],
+            steps: &["wait(300)", "click('[data-act=\"family-join\"]')", "document.querySelector('.alert-input').value = 'Código: ABCDE-FGHJK-LMNPQ-RSTUV'; document.querySelector('.alert [data-v=\"1\"]').click()", "wait(900)"],
             probes: vec![
-                p("entra solo", "localStorage.getItem('recetas-familia')", Eq("ABCDE-FGHJK-LMNPQ-RSTUV")),
+                p("entra al pegar el código", "localStorage.getItem('recetas-familia')", Eq("ABCDE-FGHJK-LMNPQ-RSTUV")),
                 p("ve las recetas de la familia", "JSON.parse(localStorage.getItem('recetas-v2')).map((r) => r.title).join('|')", Eq("Pulpo á feira")),
                 p("no sube las de ejemplo", "__cloudRecipes().length", Eq("1")),
             ],
@@ -1114,6 +1113,7 @@ if (window.__fakeCloud) {
     ready: Promise.resolve(),
     listen(path, cb) { const l = { path, cb }; ls.push(l); setTimeout(notify, 0); return () => ls.splice(ls.indexOf(l), 1); },
     async get(p) { return __store.has(p) ? copy(__store.get(p)) : null; },
+    async list(p) { const pre = p + '/'; return [...__store].filter(([k]) => k.startsWith(pre) && !k.slice(pre.length).includes('/')).map(([k, v]) => ({ id: k.slice(pre.length), data: copy(v) })); },
     async set(p, d) { __store.set(p, copy(d)); setTimeout(notify, 0); },
     async del(p) { __store.delete(p); setTimeout(notify, 0); },
     reconnect: async () => {},
@@ -1141,7 +1141,7 @@ fn harness(index: &str, sc: &Scenario) -> String {
     } + "localStorage.setItem('recetas-usuario', 'jorge');"
         + if window_size(sc.name).1 { "document.documentElement.classList.add('marco');" } else { "" }
         // Las pruebas no tocan la base de datos de verdad (salvo las «real-», que se piden aparte).
-        + if sc.name.starts_with("real-") { "" } else { "Object.defineProperty(window, 'FIREBASE_CONFIG', { value: null, writable: false }); Object.defineProperty(window, 'FAMILY_CODE', { value: 'ABCDE-FGHJK-LMNPQ-RSTUV', writable: false });" }
+        + if sc.name.starts_with("real-") { "" } else { "Object.defineProperty(window, 'FIREBASE_CONFIG', { value: null, writable: false }); " }
         + sc.setup;
     let runner = format!(
         r#"<script>

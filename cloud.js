@@ -44,6 +44,11 @@ const FIREBASE_BASE = `https://www.gstatic.com/firebasejs/${FIREBASE_VERSION}`;
         const snap = await fs.getDoc(ref(path));
         return snap.exists() ? snap.data() : null;
       },
+      /** Lee una colección entera del servidor (nunca de la copia local): [{ id, data }]. */
+      async list(path) {
+        const snap = await fs.getDocsFromServer(fs.collection(db, path));
+        return snap.docs.map((d) => ({ id: d.id, data: d.data() }));
+      },
       set: (path, data) => fs.setDoc(ref(path), data),
       del: (path) => fs.deleteDoc(ref(path)),
       /** Corta y vuelve a abrir la conexión: iOS la deja colgada tras estar en segundo plano. */

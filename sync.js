@@ -5,14 +5,16 @@
  *
  * - Sin configuración (firebase-config.js en null) no hace nada: todo queda en el dispositivo.
  * - Las recetas de la familia están en familias/{código}/recetas y las fotos (JPEG reducido)
- *   en familias/{código}/fotos. El código es fijo (window.FAMILY_CODE, en firebase-config.js):
- *   todos los iPhones se conectan solos al abrir la app.
+ *   en familias/{código}/fotos. El código es la llave: lo crea la app, se guarda solo
+ *   en los iPhones y NUNCA se escribe en estos archivos, que son públicos. Se pega una vez en Ajustes.
  * - Cada iPhone guarda además una copia local (localStorage + IndexedDB) para abrir al momento
  *   y funcionar sin conexión. Las favoritas son de cada persona y no se comparten.
  * - Al guardar, se comparan las recetas con lo que hay en la nube y se envía solo lo cambiado.
  * ========================================================= */
 
 const FAMILY_KEY = 'recetas-familia';
+const OLD_FAMILY_KEY = 'recetas-familia-antigua'; // { code, at }: el recetario anterior, hasta vaciarlo
+const PENDING_KEY = 'recetas-familia-nueva'; // código nuevo a medio copiar (para seguir si se corta)
 const PHOTO_VER_KEY = 'recetas-fotos-ver';
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // sin 0/O ni 1/I, que se confunden
 
@@ -22,6 +24,8 @@ const Sync = (() => {
   let key = localStorage.getItem(FAMILY_KEY) || '';
   let unsub = null;
   let status = 'local';
+  let isOld = false; // este iPhone sigue con el código que estuvo publicado (hasta la versión 19)
+  let working = false; // copiando o vaciando un recetario
   let loaded = false; // ya se ha recibido la lista de la nube
   const cloud = new Map(); // id → JSON de la receta tal como está en la nube
   const fetching = new Set();
@@ -55,6 +59,9 @@ const Sync = (() => {
     return s.match(/.{5}/g).join('-');
   }
   function normalizeCode(text) {
+    // Si se pega el mensaje entero, se busca el código dentro (el campo quita los saltos de línea).
+    const inside = String(text || '').toUpperCase().match(/(?:^|[^A-Z0-9])((?:[A-HJ-NP-Z2-9]{5}-){3}[A-HJ-NP-Z2-9]{5})/);
+    if (inside) return inside[1];
     const s = String(text || '').toUpperCase().replace(/.*#\/unir\//i, '').replace(/[^A-Z0-9]/g, '');
     if (s.length !== 20 || /[^ABCDEFGHJKLMNPQRSTUVWXYZ23456789]/.test(s)) return '';
     return s.match(/.{5}/g).join('-');
@@ -63,46 +70,22 @@ const Sync = (() => {
   /** Recetas de ejemplo que nadie ha tocado: no se suben si el recetario ya tiene recetas. */
   const isSample = (r) => r.id.startsWith('ejemplo-') || (SAMPLES.some((x) => x.title === r.title) && r.updated === r.created);
 
-  /** El recetario de la familia, fijo en firebase-config.js: siempre compartido, sin códigos que pegar. */
-  const FIXED = normalizeCode(window.FAMILY_CODE || '');
-  if (FIXED && key !== FIXED) {
-    key = FIXED;
-    localStorage.setItem(FAMILY_KEY, key);
+  /** ¿Es el código que estuvo publicado hasta la versión 19? (aquí solo está su huella) */
+  async function isOldCode(code) {
+    if (!code || !window.OLD_FAMILY_HASH || !crypto.subtle) return false;
+    const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(code)));
+    return [...h].map((b) => b.toString(16).padStart(2, '0')).join('') === window.OLD_FAMILY_HASH;
   }
 
-  /** Si el recetario aún no existe en Firebase, lo crea el primer iPhone que se abre. */
-  async function ensureFamily() {
-    await backend.ready;
-    if (await backend.get(base())) return;
-    try {
-      await backend.set(base(), { creado: Date.now() });
-    } catch (e) {
-      if (!(await backend.get(base()))) throw e; // otro iPhone lo ha creado a la vez: no pasa nada
-    }
-  }
-
-  async function connectFixed() {
-    setStatus('conectando');
-    try {
-      await ensureFamily();
-    } catch (e) {
-      console.error(e);
-      setStatus(navigator.onLine === false ? 'sin-conexion' : e && e.code === 'permission-denied' ? 'sin-permiso' : 'error');
-      addEventListener('online', () => connectFixed(), { once: true });
-      return;
-    }
-    connect();
-  }
-
-  function start(h) {
+  async function start(h) {
     hooks = h;
     if (!configured()) { setStatus('local'); return; }
+    isOld = await isOldCode(key).catch(() => false);
     setStatus(key ? 'conectando' : 'sin-familia');
     whenBackend()
       .then((b) => {
         backend = b;
-        if (FIXED) connectFixed();
-        else if (key) connect();
+        if (key) connect();
         document.addEventListener('visibilitychange', () => {
           if (document.visibilityState === 'visible' && key) backend.reconnect?.().catch(() => {});
         });
@@ -127,6 +110,14 @@ const Sync = (() => {
     const firstTime = !localStorage.getItem(doneKey());
     // La primera vez hay que esperar a la nube de verdad (no a la copia local, que está vacía).
     if (firstTime && meta.fromCache) return;
+    // El recetario antiguo ya se ha vaciado: aquí no se borra nada, falta pegar el código nuevo.
+    if (isOld && !docs.length && (cloud.size || hooks.getRecipes().length)) {
+      if (meta.fromCache) return;
+      loaded = false;
+      cloud.clear();
+      setStatus('codigo-cambiado');
+      return;
+    }
     setStatus(meta.fromCache ? (navigator.onLine === false ? 'sin-conexion' : 'conectando') : 'conectado');
 
     const mine = new Map(hooks.getRecipes().map((r) => [r.id, r]));
@@ -142,9 +133,13 @@ const Sync = (() => {
       // Al crear o unirse: se suben las recetas de este iPhone que no estén ya (las de ejemplo, solo si está vacío).
       localStorage.setItem(doneKey(), '1');
       upload = hooks.getRecipes().filter((r) => !cloud.has(r.id) && (!docs.length || !isSample(r)));
+      // Y las que se cambiaron aquí después (p. ej. mientras los demás ya usaban el código nuevo).
+      const newer = list.map((r) => mine.get(r.id)).filter((m, i) => m && m.updated > list[i].updated && m.updated !== m.created);
+      newer.forEach((m) => { list[list.findIndex((r) => r.id === m.id)] = m; });
+      upload = [...upload, ...newer];
       upload.forEach((r) => { if (r.hasPhoto) { photoVer[r.id] = r.photoAt; } });
       savePhotoVer();
-      list.push(...upload);
+      list.push(...upload.filter((r) => !cloud.has(r.id)));
     }
     loaded = true;
     hooks.setRecipes(list);
@@ -261,16 +256,80 @@ const Sync = (() => {
 
   /* ---------- Crear, unirse, salir ---------- */
 
-  async function create() {
-    if (!backend) throw new Error('sin-conexion');
-    await backend.ready;
-    const code = newCode();
-    await backend.set(`familias/${code}`, { creado: Date.now() });
+  /** Sin conexión, Firestore no contesta nunca: mejor avisar que quedarse esperando. */
+  const inTime = (promise, ms = 30000) => {
+    let t;
+    return Promise.race([promise, new Promise((_, rej) => { t = setTimeout(() => rej(new Error('sin-respuesta')), ms); })])
+      .finally(() => clearTimeout(t));
+  };
+
+  /** Copia una receta tal cual (la foto antes, para que quien la reciba ya pueda bajarla). */
+  async function copyRecipe(from, to, { id, data }) {
+    if (data.hasPhoto) {
+      const photo = await inTime(backend.get(`familias/${from}/fotos/${id}`));
+      if (photo) await inTime(backend.set(`familias/${to}/fotos/${id}`, photo));
+    }
+    await inTime(backend.set(`familias/${to}/recetas/${id}`, data));
+  }
+
+  /**
+   * Pasa el recetario a un código nuevo: copia todas las recetas y fotos, comprueba que han llegado
+   * y solo entonces cambia este iPhone. El antiguo no se toca. Si algo falla, todo sigue como estaba.
+   */
+  async function moveToNewCode(progress = () => {}) {
+    if (!backend || !isOld || !loaded || working) throw new Error('sin-conexion');
+    working = true;
+    try {
+      await backend.ready;
+      const from = key;
+      const at = Date.now();
+      const code = normalizeCode(localStorage.getItem(PENDING_KEY)) || newCode();
+      localStorage.setItem(PENDING_KEY, code);
+      const docs = await inTime(backend.list(`familias/${from}/recetas`));
+      if (!docs.length) throw new Error('vacio');
+      if (!(await inTime(backend.get(`familias/${code}`)))) await inTime(backend.set(`familias/${code}`, { creado: at }));
+      let n = 0;
+      for (const d of docs) {
+        await copyRecipe(from, code, d);
+        progress(++n, docs.length);
+      }
+      const there = new Set((await inTime(backend.list(`familias/${code}/recetas`))).map((d) => d.id));
+      if (docs.some((d) => !there.has(d.id))) throw new Error('incompleto');
+      localStorage.setItem(OLD_FAMILY_KEY, JSON.stringify({ code: from, at }));
+      await use(code);
+      localStorage.removeItem(PENDING_KEY);
+      return code;
+    } finally { working = false; }
+  }
+
+  const oldFamily = () => { try { return JSON.parse(localStorage.getItem(OLD_FAMILY_KEY)); } catch { return null; } };
+
+  /** Vacía el recetario antiguo (no se puede deshacer). Antes rescata lo que se haya añadido o cambiado allí. */
+  async function emptyOld() {
+    const old = oldFamily();
+    if (!old || !backend || isOld || !loaded || working || old.code === key) throw new Error('sin-conexion');
+    working = true;
+    try {
+      const docs = await inTime(backend.list(`familias/${old.code}/recetas`));
+      const now = new Map((await inTime(backend.list(`${base()}/recetas`))).map((d) => [d.id, d.data]));
+      for (const d of docs) {
+        const t = Number(d.data.updated) || 0;
+        if (t > old.at && t > (Number(now.get(d.id)?.updated) || 0)) await copyRecipe(old.code, key, d);
+      }
+      const photos = await inTime(backend.list(`familias/${old.code}/fotos`), 120000);
+      for (const d of photos) await inTime(backend.del(`familias/${old.code}/fotos/${d.id}`));
+      for (const d of docs) await inTime(backend.del(`familias/${old.code}/recetas/${d.id}`));
+      localStorage.removeItem(OLD_FAMILY_KEY);
+    } finally { working = false; }
+  }
+
+  /** Este iPhone pasa a usar ese código. */
+  async function use(code) {
     key = code;
+    isOld = await isOldCode(code).catch(() => false);
     localStorage.setItem(FAMILY_KEY, key);
     localStorage.removeItem(doneKey());
     await connect();
-    return code;
   }
 
   /** Devuelve true si el código existe y este iPhone se ha unido. */
@@ -279,33 +338,21 @@ const Sync = (() => {
     if (!code) return false;
     if (!backend) throw new Error('sin-conexion');
     await backend.ready;
-    const fam = await backend.get(`familias/${code}`);
+    const fam = await inTime(backend.get(`familias/${code}`));
     if (!fam) return false;
-    key = code;
-    localStorage.setItem(FAMILY_KEY, key);
-    localStorage.removeItem(doneKey());
-    await connect();
+    if (code !== key) await use(code);
     return true;
   }
 
-  /** Deja de compartir en este iPhone; las recetas se quedan aquí como copia. */
-  function leave() {
-    unsub?.();
-    unsub = null;
-    localStorage.removeItem(doneKey());
-    key = '';
-    localStorage.removeItem(FAMILY_KEY);
-    cloud.clear();
-    loaded = false;
-    setStatus('sin-familia');
-  }
-
   return {
-    start, push, create, join, leave, normalizeCode,
+    start, push, join, moveToNewCode, emptyOld,
     get status() { return status; },
     get code() { return key; },
     get configured() { return configured(); },
-    link: () => `${location.origin}${location.pathname}#/unir/${key}`,
+    /** Falta el código nuevo: no hay ninguno o es el que estuvo publicado. */
+    get needsCode() { return configured() && (!key || isOld); },
+    get onOldCode() { return !!key && isOld; },
+    get hasOld() { return !!oldFamily() && !isOld; },
     onStatus: (f) => { listeners.add(f); return () => listeners.delete(f); },
   };
 })();
