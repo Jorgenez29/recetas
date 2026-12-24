@@ -1,0 +1,11 @@
+[package]
+name = "comprobar"
+version = "0.1.0"
+edition = "2021"
+description = "Comprueba la app de recetas abriéndola en Edge sin ventana"
+default-run = "comprobar"
+
+[dependencies]
+
+[profile.release]
+opt-level = 2

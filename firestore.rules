@@ -1,0 +1,46 @@
+rules_version = '2';
+
+// Reglas de seguridad de Firestore para Mis Recetas.
+// Cópialas en Consola de Firebase › Firestore Database › Reglas › Publicar.
+//
+// - Cada iPhone entra como usuario anónimo (sin contraseña).
+// - Las recetas están en familias/{código}/...: solo quien conoce el código del recetario
+//   (20 letras y números al azar, creado en la app) puede leerlas o cambiarlas.
+//   Los códigos no se pueden listar, así que no hay forma de adivinar uno.
+// - Las fotos van reducidas dentro de la base de datos (cada una, menos de 1 MB).
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function codigoValido(clave) {
+      return clave.matches('^[A-HJ-NP-Z2-9]{5}-[A-HJ-NP-Z2-9]{5}-[A-HJ-NP-Z2-9]{5}-[A-HJ-NP-Z2-9]{5}$');
+    }
+    function familiaExiste(clave) {
+      return exists(/databases/$(database)/documents/familias/$(clave));
+    }
+
+    match /familias/{clave} {
+      // Se puede comprobar un código concreto y crear uno nuevo, pero nunca listar los que hay.
+      allow get: if request.auth != null && codigoValido(clave);
+      allow create: if request.auth != null && codigoValido(clave)
+        && request.resource.data.keys().hasOnly(['creado']);
+
+      match /recetas/{id} {
+        allow read, delete: if request.auth != null && familiaExiste(clave);
+        allow create, update: if request.auth != null && familiaExiste(clave)
+          && request.resource.data.title is string
+          && request.resource.data.title.size() <= 200
+          && request.resource.data.ingredients is list
+          && request.resource.data.ingredients.size() <= 200
+          && request.resource.data.steps is list
+          && request.resource.data.steps.size() <= 200;
+      }
+
+      match /fotos/{id} {
+        allow read, delete: if request.auth != null && familiaExiste(clave);
+        allow create, update: if request.auth != null && familiaExiste(clave)
+          && request.resource.data.keys().hasOnly(['data', 'photoAt'])
+          && request.resource.data.data is string
+          && request.resource.data.data.size() < 1000000;
+      }
+    }
+  }
+}

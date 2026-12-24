@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="As nosas recetas">
+  <meta name="theme-color" content="#f3f7ec" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0f140e" media="(prefers-color-scheme: dark)">
+  <meta name="description" content="Mi recetario personal">
+  <title>As nosas recetas</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="phone">
+    <div id="app">
+      <div id="pages"></div>
+      <div id="splash" aria-hidden="true">
+        <div class="splash-pot">🍲<span class="steam"><i></i><i></i><i></i></span></div>
+        <span>As nosas recetas</span>
+      </div>
+    </div>
+  </div>
+  <noscript>Esta app necesita JavaScript.</noscript>
+  <script src="motion.js"></script>
+  <script src="db.js"></script>
+  <script src="scale.js"></script>
+  <script src="ingredientes.js"></script>
+  <script src="pasos.js"></script>
+  <script src="retratos.js"></script>
+  <script src="cantidades.js"></script>
+  <script src="leer-receta.js"></script>
+  <script src="foto-receta.js"></script>
+  <script src="sugerencias.js"></script>
+  <script src="firebase-config.js"></script>
+  <script src="sync.js"></script>
+  <script src="app.js"></script>
+  <script type="module" src="cloud.js"></script>
+</body>
+</html>

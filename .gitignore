@@ -1,0 +1,6 @@
+# Versiones anteriores (JavaScript y Rust): solo en este PC
+anteriores/
+
+# Comprobador: compilados y capturas
+tools/comprobar/target/
+tools/comprobar/capturas/
