@@ -1,6 +1,6 @@
 'use strict';
 
-const APP_VERSION = '17';
+const APP_VERSION = '18';
 /** El nombre del recetario (y, si se quiere, una línea más pequeña debajo). */
 const APP_NAME = 'As nosas recetas';
 const APP_SUB = ''; // el mismo número que CACHE en sw.js
