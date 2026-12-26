@@ -1,6 +1,6 @@
 'use strict';
 
-const APP_VERSION = '20';
+const APP_VERSION = '21';
 /** El nombre del recetario (y, si se quiere, una línea más pequeña debajo). */
 const APP_NAME = 'As nosas recetas';
 const APP_SUB = ''; // el mismo número que CACHE en sw.js
@@ -1103,16 +1103,18 @@ function splitIngredient(text) {
   return { prefix, name: text.slice(prefix.length) };
 }
 
-/** Hasta `max` ingredientes que empiezan (o tienen una palabra que empieza) por lo escrito. */
+/** Hasta `max` ingredientes que empiezan (o tienen una palabra que empieza) por lo escrito, cada uno una sola vez. */
 function suggestIngredients(fragment, own = [], max = 6) {
   const f = foldText(fragment).trim();
   if (f.length < 2 || UNIT_ONLY_RE.test(f)) return [];
   const seen = new Set();
   const starts = [], words = [];
-  for (const name of [...own, ...INGREDIENT_SUGGESTIONS]) {
+  for (const written of [...own, ...INGREDIENT_SUGGESTIONS]) {
+    const name = ingredientLabel(written); // «huevos batidos» → «huevos»
     const n = foldText(name);
-    if (seen.has(n) || n === f) continue;
-    if (n.startsWith(f)) { seen.add(n); starts.push(name); } else if (n.includes(` ${f}`)) { seen.add(n); words.push(name); }
+    const id = ingredientId(name);
+    if (seen.has(id) || n === f) continue;
+    if (n.startsWith(f)) { seen.add(id); starts.push(name); } else if (n.includes(` ${f}`)) { seen.add(id); words.push(name); }
     if (starts.length >= max) break;
   }
   return [...starts, ...words].slice(0, max);
@@ -2130,7 +2132,8 @@ const stemOf = (w) => (w.length > 4 ? w.replace(/(es|s)$/, '') : w.replace(/s$/,
 function loadFridge() {
   try {
     const v = JSON.parse(localStorage.getItem(FRIDGE_KEY)) || {};
-    return { items: Array.isArray(v.items) ? v.items.filter((x) => typeof x === 'string') : [], basics: v.basics !== false };
+    const items = Array.isArray(v.items) ? v.items.filter((x) => typeof x === 'string') : [];
+    return { items: [...new Map(items.map((x) => [ingredientId(x), x])).values()], basics: v.basics !== false };
   } catch { return { items: [], basics: true }; }
 }
 
@@ -2138,7 +2141,9 @@ function loadFridge() {
 function recipeParts(r) {
   return r.ingredients.map((line) => {
     const name = (parseIngredientLine(line).name || line).trim();
-    return { line, name, key: ingredientKey(line), fold: foldText(name) };
+    const base = baseIngredient(name);
+    // «huevos cocidos» tiene otro dibujo, pero para la nevera son huevos.
+    return { line, name, key: ingredientKey(base === name ? line : base), fold: foldText(name) };
   });
 }
 
@@ -2151,7 +2156,7 @@ function haveCovers(have, part) {
 
 /** Las recetas que llevan algo de lo que tengo, de la que más se parece a la que menos. */
 function rankByFridge(items, basics) {
-  const have = items.map((t) => ({ key: ingredientKey(t), words: foldText(t).split(/[^a-zñ]+/).filter((w) => w.length > 1 && !/^(de|del|la|el|los|las|con|y)$/.test(w)).map(stemOf) }));
+  const have = items.map(baseIngredient).map((t) => ({ key: ingredientKey(t), words: foldText(t).split(/[^a-zñ]+/).filter((w) => w.length > 1 && !/^(de|del|la|el|los|las|con|y)$/.test(w)).map(stemOf) }));
   return app.recipes.map((r) => {
     const parts = recipeParts(r).filter((x) => !(basics && BASIC_KEYS.has(x.key)));
     const got = parts.filter((x) => have.some((h) => haveCovers(h, x)));
@@ -2167,14 +2172,15 @@ function commonIngredients(skip, max = 10) {
   const count = new Map();
   for (const r of app.recipes) {
     for (const x of recipeParts(r)) {
-      if (BASIC_KEYS.has(x.key) || x.name.length > 22) continue;
+      const label = ingredientLabel(upperFirst(x.name));
+      if (BASIC_KEYS.has(x.key) || label.length > 22) continue;
       const k = x.key === ICON_DEFAULT ? x.fold : x.key;
-      const e = count.get(k) || { n: 0, name: upperFirst(x.name) };
+      const e = count.get(k) || { n: 0, name: label };
       e.n++;
       count.set(k, e);
     }
   }
-  const taken = new Set(skip.map((t) => { const k = ingredientKey(t); return k === ICON_DEFAULT ? foldText(t) : k; }));
+  const taken = new Set(skip.map(baseIngredient).map((t) => { const k = ingredientKey(t); return k === ICON_DEFAULT ? foldText(t) : k; }));
   return [...count.entries()].filter(([k]) => !taken.has(k)).sort((a, b) => b[1].n - a[1].n).slice(0, max).map(([, e]) => e.name);
 }
 
@@ -2275,7 +2281,7 @@ function FridgePage(page) {
     const parts = String(text).split(/[,;\n]+|\s+y\s+/).map((t) => upperFirst(t.trim().replace(/\.$/, ''))).filter((t) => t.length > 1);
     let added = 0;
     for (const t of parts) {
-      if (st.items.some((x) => foldText(x) === foldText(t))) continue;
+      if (st.items.some((x) => ingredientId(x) === ingredientId(t))) continue;
       st.items.push(t);
       added++;
     }
@@ -2290,7 +2296,7 @@ function FridgePage(page) {
   }
 
   function showSug() {
-    const list = suggestIngredients(input.value, ownNames(), 6).filter((n) => !st.items.some((x) => foldText(x) === foldText(n)));
+    const list = suggestIngredients(input.value, ownNames(), 6).filter((n) => !st.items.some((x) => ingredientId(x) === ingredientId(n)));
     sugBox.hidden = !list.length;
     sugBox.innerHTML = list.map((n) => `<button type="button" class="sug" data-add="${esc(n)}">${ingredientIconHTML(n)}<span>${esc(n)}</span></button>`).join('');
   }
