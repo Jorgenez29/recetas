@@ -910,6 +910,24 @@ fn scenarios() -> Vec<Scenario> {
             shot: true,
         },
         Scenario {
+            name: "sin-repetidos",
+            hash: "#/nevera",
+            theme: Some("light"),
+            setup: "localStorage.setItem('recetas-nevera', JSON.stringify({ items: ['Huevos', 'Huevos batidos'], basics: true }));",
+            steps: &[
+                "window.__guardados = pg().querySelectorAll('.nv-chip').length; typeIn(pg().querySelector('.nv-input'), 'cebollas, Cebolla picada'); wait(100)",
+            ],
+            probes: vec![
+                p("la lista no repite ninguno", "(() => { const l = INGREDIENT_SUGGESTIONS.map(ingredientId); return INGREDIENT_SUGGESTIONS.filter((n, i) => l.indexOf(l[i]) !== i).join('|'); })()", Eq("")),
+                p("huevos, una sola vez", "suggestIngredients('huev', ['huevos batidos', 'Huevos cocidos', 'huevo']).filter((n) => /^huevos?$|batid|cocid/i.test(n)).join('|')", Eq("huevos")),
+                p("quita la preparación", "['huevos ligeramente batidos', 'cebolla grande picada', 'mantequilla a temperatura ambiente', 'plátanos muy maduros', 'agua tibia', '1 huevo batido para pintar'].map(baseIngredient).join('|')", Eq("huevos|cebolla|mantequilla|plátanos|agua|1 huevo")),
+                p("respeta los que son otro producto", "['jamón cocido', 'lonchas de jamón cocido', 'caldo de cocido', 'queso fresco', 'queso rallado', 'carne picada', 'tomate frito', 'leche condensada', 'levadura fresca', 'pan rallado', 'garbanzos cocidos', 'nata montada', 'almendra molida', 'harina de fuerza'].filter((n) => baseIngredient(n) !== n).join('|')", Eq("")),
+                p("la nevera junta los ya guardados", "window.__guardados", Eq("1")),
+                p("y no añade repetidos", "pg().querySelectorAll('.nv-chip').length", Eq("2")),
+            ],
+            shot: false,
+        },
+        Scenario {
             name: "pasos-iconos",
             hash: "#/new",
             theme: Some("light"),
