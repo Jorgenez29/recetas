@@ -1,10 +1,10 @@
 // Guarda la app para que funcione sin conexión.
 // Al cambiar cualquier archivo, sube el número de CACHE (y el mismo en APP_VERSION, en app.js)
 // para que el iPhone descargue la nueva versión.
-const CACHE = 'recetas-v21';
-// El lector de fotos (ocr/, ~10 MB) va en su propia caché, que no se borra al actualizar la app:
+const CACHE = 'recetas-v22';
+// El lector de fotos (ocr/, ~27 MB, unos 15 de descarga) va en su propia caché, que no se borra al actualizar la app:
 // se descarga una sola vez, la primera vez que se usa «Hacer foto».
-const OCR_CACHE = 'recetas-ocr-1';
+const OCR_CACHE = 'recetas-ocr-2';
 const FILES = [
   './', 'index.html', 'styles.css', 'fuentes/caveat-latin.woff2', 'fuentes/caveat-latin-ext.woff2', 'fuentes/nunito-latin.woff2', 'fuentes/nunito-latin-ext.woff2', 'motion.js', 'db.js', 'scale.js', 'ingredientes.js', 'pasos.js', 'retratos.js', 'cantidades.js', 'leer-receta.js', 'foto-receta.js', 'sugerencias.js',
   'firebase-config.js', 'sync.js', 'app.js', 'cloud.js', 'manifest.webmanifest',

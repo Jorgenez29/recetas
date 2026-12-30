@@ -1,7 +1,12 @@
 Lector de texto para «Hacer foto» en Receta escrita (todo funciona dentro del iPhone, sin conexión).
 
-- tesseract.min.js, worker.min.js: Tesseract.js 5.1.1 (Apache-2.0)
-- tesseract-core-simd-lstm.wasm.js, tesseract-core-lstm.wasm.js: tesseract.js-core 5.1.1 (Apache-2.0)
-- spa.traineddata.gz: datos del español, «4.0.0_best_int», de @tesseract.js-data/spa 1.0.0 (MIT; datos de tessdata, Apache-2.0)
+Propio: lector.js (el hilo que lee), renglones.js (dónde está el texto), palabras.js (de letras a palabras).
+De fuera:
+- buscar.onnx, leer.onnx, letras.txt: PP-OCRv6 small, de PaddleOCR (Apache-2.0, licencia en LICENSE-paddleocr.txt),
+  recortados a las letras del español y con los pesos en 16 bits.
+- ort.wasm.min.mjs, ort-wasm-simd-threaded.*: ONNX Runtime Web 1.31.1, de Microsoft (MIT). Pide iOS 16.4 o posterior.
+- palabras.txt: frecuencias del español de wordfreq, de Robyn Speer (CC BY-SA 4.0, https://github.com/rspeer/wordfreq),
+  a las que se han sumado palabras de cocina. Esta lista se comparte con la misma licencia.
 
-Licencia en LICENSE-tesseract.txt.
+Los modelos y la lista se preparan con tools/lector/preparar.py.
+Al cambiar cualquier archivo de esta carpeta, sube el número de OCR_CACHE en sw.js.

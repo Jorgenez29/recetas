@@ -1,6 +1,6 @@
 'use strict';
 
-const APP_VERSION = '21';
+const APP_VERSION = '22';
 /** El nombre del recetario (y, si se quiere, una línea más pequeña debajo). */
 const APP_NAME = 'As nosas recetas';
 const APP_SUB = ''; // el mismo número que CACHE en sw.js
@@ -1613,7 +1613,7 @@ function FormPage(page) {
         <input type="file" accept="image/*" capture="environment" class="pr-cam" hidden>
         <input type="file" accept="image/*" class="pr-gal" hidden>
       </div>
-      <p class="pr-note">Lee bien la letra impresa (libros, revistas, webs). Con letra a mano es mejor <b>«Escanear texto»</b>: mantén pulsado el cuadro de abajo y elígelo en el menú.</p>
+      <p class="pr-note">Lee letra impresa y también a mano. A mano puede fallar alguna palabra: <b>repasa el texto</b> antes de rellenar.</p>
       <div class="pr-progress" hidden><span class="pr-text">Leyendo…</span><span class="pr-bar"><i></i></span></div>
       <textarea class="paste-box" placeholder="…o pega aquí la receta (copiada de una foto, una web o un mensaje)" autocapitalize="sentences"></textarea>
       <div class="rnd-actions">
