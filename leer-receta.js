@@ -100,9 +100,18 @@ function parseRecipeText(text) {
     parts.step.push(...stepPart);
   }
 
+  // Recetas sin título de «Preparación»: los pasos empiezan en la primera frase larga tras los ingredientes,
+  // o en el primer párrafo sin guion si los ingredientes lo llevaban.
+  if (parts.ing.length && !parts.step.length) {
+    const dashed = parts.ing.length > 2 && RT_BULLET.test(parts.ing[0].line) && RT_BULLET.test(parts.ing[1].line);
+    const i = parts.ing.findIndex((x, k) => k && !RT_BULLET.test(x.line) && !RT_QTY_START.test(x.line) && !rtIsSubheading(x.line)
+      && (rtLooksStep(x.line) || /[a-záéíóúñ]{3}[.!] [A-ZÁÉÍÓÚÑ]/.test(x.line) || (dashed && x.blank)));
+    if (i > 0) parts.step = parts.ing.splice(i);
+  }
+
   // Título: la primera línea de arriba; lo demás de arriba (una descripción) va a las notas.
   if (top.length) {
-    res.title = top[0].line.replace(/^receta( de)?:?\s*/i, '').replace(/[.:]$/, '').trim();
+    res.title = top[0].line.replace(/^\d{1,3}\s*[.)º-]+\s*(?=\D)/, '').replace(/^receta( de)?:?\s*/i, '').replace(/[.:]$/, '').trim();
     if (res.title === res.title.toUpperCase() && /[A-ZÁÉÍÓÚÑ]{3}/.test(res.title)) res.title = res.title.charAt(0) + res.title.slice(1).toLowerCase();
   }
   const extra = top.slice(1).map((x) => x.line);
