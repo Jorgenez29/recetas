@@ -781,6 +781,30 @@ fn scenarios() -> Vec<Scenario> {
             shot: false,
         },
         Scenario {
+            // Con el sonido encendido, el iPhone enseña el icono de audio en la isla: solo debe estarlo con un temporizador pendiente.
+            name: "sonido-solo-con-temporizador",
+            hash: "#/",
+            theme: None,
+            setup: "",
+            steps: &[
+                "window.__as = { type: 'auto' }; Object.defineProperty(navigator, 'audioSession', { value: window.__as, configurable: true })",
+                "window.__s = () => (audioCtx ? 'encendido' : 'apagado') + ' ' + window.__as.type; window.__tap = () => document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))",
+                "window.__tap(); window.__toque = window.__s()",
+                "startTimer(600, 'Prueba'); window.__ctx = audioCtx; window.__marcha = window.__s()",
+                "document.querySelector('.timer-x').click(); wait(300)", "window.__quitado = window.__s() + ' ' + window.__ctx.state",
+                "startTimer(1, 'Prueba'); wait(1500)", "window.__sonando = window.__s()",
+                "timers.list[0].rings = RING_TIMES; wait(2500)", "window.__tap(); window.__acabado = window.__s() + ' ' + document.querySelectorAll('.timer').length",
+            ],
+            probes: vec![
+                p("tocar la pantalla no lo enciende", "window.__toque", Eq("apagado auto")),
+                p("encendido con un temporizador en marcha", "window.__marcha", Eq("encendido playback")),
+                p("se apaga al quitarlo", "window.__quitado", Eq("apagado auto closed")),
+                p("encendido mientras suena", "window.__sonando", Eq("encendido playback")),
+                p("se apaga al terminar de sonar", "window.__acabado", Eq("apagado auto 1")),
+            ],
+            shot: false,
+        },
+        Scenario {
             name: "pitido-al-volver",
             hash: "#/",
             theme: None,

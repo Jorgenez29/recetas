@@ -1,7 +1,7 @@
 // Guarda la app para que funcione sin conexión.
 // Al cambiar cualquier archivo, sube el número de CACHE (y el mismo en APP_VERSION, en app.js)
 // para que el iPhone descargue la nueva versión.
-const CACHE = 'recetas-v22';
+const CACHE = 'recetas-v23';
 // El lector de fotos (ocr/, ~27 MB, unos 15 de descarga) va en su propia caché, que no se borra al actualizar la app:
 // se descarga una sola vez, la primera vez que se usa «Hacer foto».
 const OCR_CACHE = 'recetas-ocr-2';

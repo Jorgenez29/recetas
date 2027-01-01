@@ -1,6 +1,6 @@
 'use strict';
 
-const APP_VERSION = '22';
+const APP_VERSION = '23';
 /** El nombre del recetario (y, si se quiere, una línea más pequeña debajo). */
 const APP_NAME = 'As nosas recetas';
 const APP_SUB = ''; // el mismo número que CACHE en sw.js
@@ -2469,14 +2469,17 @@ const RING_TIMES = 10; // veces que vuelve a sonar si no se quita (cada 6 s: un 
 
 /**
  * Prepara el sonido. Safari solo deja sonar algo si antes se ha tocado la pantalla,
- * así que se llama en cada toque (y al poner un temporizador).
+ * así que se llama al poner un temporizador (y en cada toque mientras haya alguno pendiente).
+ * Mientras está encendido, el iPhone cree que la app reproduce audio (icono de sonido en la isla),
+ * pero es lo que deja que el temporizador suene con la app en segundo plano. Por eso se apaga
+ * con releaseAudio() en cuanto no queda ninguno por sonar.
  */
 function unlockAudio() {
   try {
     // iOS 17+: que suene aunque el iPhone esté en silencio, como un temporizador de verdad.
     if (navigator.audioSession && navigator.audioSession.type !== 'playback') navigator.audioSession.type = 'playback';
     audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
-    if (audioCtx.state !== 'running') audioCtx.resume();
+    if (audioCtx.state !== 'running') audioCtx.resume().catch(() => {});
     // Un sonido vacío dentro del toque termina de desbloquearlo en iOS.
     const b = audioCtx.createBuffer(1, 1, 22050);
     const src = audioCtx.createBufferSource();
@@ -2484,6 +2487,18 @@ function unlockAudio() {
     src.connect(audioCtx.destination);
     src.start(0);
   } catch { /* sin sonido */ }
+}
+
+/** ¿Hay algún temporizador en marcha o sonando? (2 s de margen para que acabe el último pitido) */
+const audioNeeded = () => timers.list.some((t) => !t.done || t.rings < RING_TIMES || Date.now() - t.lastRing < 2000);
+
+/** Apaga el sonido del todo. Hay que quitar también «playback»: si no, iOS deja la sesión de audio abierta. */
+function releaseAudio() {
+  if (!audioCtx) return;
+  const ctx = audioCtx;
+  audioCtx = null;
+  try { if (navigator.audioSession) navigator.audioSession.type = 'auto'; } catch { /* no disponible */ }
+  ctx.close().catch(() => {});
 }
 
 /** Pitido de temporizador de cocina: «pi-pi-pi  pi-pi-pi». */
@@ -2509,8 +2524,8 @@ function beep() {
   });
 }
 
-// Cualquier toque deja el sonido preparado (por si la app se recargó con un temporizador en marcha).
-document.addEventListener('pointerdown', () => { if (!audioCtx || audioCtx.state !== 'running') unlockAudio(); }, { capture: true, passive: true });
+// Con un temporizador pendiente, cualquier toque deja el sonido preparado (por si la app se recargó).
+document.addEventListener('pointerdown', () => { if (audioNeeded() && audioCtx?.state !== 'running') unlockAudio(); }, { capture: true, passive: true });
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') { audioCtx?.resume().catch(() => {}); tickTimers(); }
 });
@@ -2581,6 +2596,7 @@ function renderTimers(animateLast = false) {
     }
     clearInterval(timers.interval);
     timers.interval = 0;
+    releaseAudio();
     syncCookTimers();
     return;
   }
@@ -2642,6 +2658,7 @@ function tickTimers() {
     item.querySelector('.ring-fg').setAttribute('stroke-dashoffset', String(RING * frac));
   }
   if (changed) saveTimers();
+  if (!audioNeeded()) releaseAudio();
   syncCookTimers(now);
 }
 
